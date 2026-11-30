@@ -1,17 +1,28 @@
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 // Folosit DOAR pe server (sb_secret_...). Nu importa în componente client.
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const supabaseSecretKey = process.env.SUPABASE_SECRET_KEY;
-if (!supabaseUrl || !supabaseSecretKey) {
-  throw new Error("Configurează NEXT_PUBLIC_SUPABASE_URL și SUPABASE_SECRET_KEY în .env.local (Supabase → Settings → API Keys).");
+let client: SupabaseClient | undefined;
+
+// Initialize on first use so image builds don't need database credentials.
+function getClient() {
+  if (client) return client;
+  const env = process.env;
+  const url = env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = env.SUPABASE_SECRET_KEY;
+  if (!url || !key) {
+    throw new Error("Configurează SUPABASE_URL (sau NEXT_PUBLIC_SUPABASE_URL) și SUPABASE_SECRET_KEY în mediul serverului.");
+  }
+  client = createClient(url, key, { auth: { persistSession: false } });
+  return client;
 }
 
-export const db = createClient(
-  supabaseUrl,
-  supabaseSecretKey,
-  { auth: { persistSession: false } }
-);
+export const db = new Proxy({} as SupabaseClient, {
+  get(_target, property) {
+    const instance = getClient();
+    const value = Reflect.get(instance, property, instance);
+    return typeof value === "function" ? value.bind(instance) : value;
+  },
+});
 
 export type LeadStatus =
   | "discovered" | "no_website" | "auditing" | "audited" | "rejected"

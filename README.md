@@ -201,7 +201,7 @@ npm run typecheck
 npm run build
 ```
 
-Build-ul necesită variabilele Supabase completate. `npm run build` compilează aplicația; nu pornește cele două procese de dezvoltare.
+Build-ul nu necesită chei Supabase: clientul bazei de date se inițializează la prima utilizare. Pentru funcționarea aplicației, variabilele Supabase trebuie completate la pornire. `npm run build` compilează aplicația; nu pornește cele două procese de dezvoltare.
 
 ### Supabase MCP în Codex (opțional)
 
@@ -212,6 +212,44 @@ Pe Mac ai și `1 - Instalare.command` / `2 - Porneste.command` (dublu-click). Ch
 **Producție:** Vercel (+ `APP_URL` pe domeniul public) → Inngest Cloud sincronizat la `https://<app>/api/inngest` (chei `INNGEST_EVENT_KEY`/`INNGEST_SIGNING_KEY`) → Resend cu domeniu verificat, ideal separat de cel principal → webhook `email.opened` la `/api/webhooks/resend`. Pune autentificare pe dashboard (Vercel Password Protection sau Supabase Auth) înainte să-l expui.
 
 ---
+
+## Docker și GitHub Actions
+
+Imaginea Docker conține aplicația compilată, dependențele necesare și Node 22. Rulează cu un utilizator fără privilegii root. Supabase și serviciul Inngest sunt externe imaginii; containerul servește dashboard-ul și endpoint-ul `/api/inngest` pe portul 3000.
+
+Construire locală:
+
+```bash
+docker build -t web-robo:local .
+```
+
+Pentru configurarea containerului, creează `.env.docker.local` (ignorat de Git) cu valorile reale, fără ghilimele în jurul valorilor:
+
+```dotenv
+SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+SUPABASE_SECRET_KEY=sb_secret_YOUR_KEY
+APP_URL=http://localhost:3000
+```
+
+`SUPABASE_URL` este varianta pentru server, citită la runtime; `NEXT_PUBLIC_SUPABASE_URL` rămâne acceptată pentru setup-ul existent. Adaugă și celelalte variabile necesare din `.env.example`. Fișierele `.env*` reale sunt excluse din build; cheile nu se publică în imagine și nu sunt necesare în GitHub Actions.
+
+```bash
+docker run --rm --name web-robo -p 127.0.0.1:3000:3000 --env-file .env.docker.local web-robo:local
+```
+
+Deschide http://localhost:3000. Oprește mai întâi `npm run dev` dacă ocupă același port. Acest exemplu pornește doar aplicația; pentru pipeline-ul complet trebuie conectat și Inngest. Pentru dezvoltare locală, comenzile din secțiunea anterioară rămân varianta simplă.
+
+Pentru un server public, configurează domeniul și HTTPS, setează `APP_URL` la adresa publică și conectează Inngest Cloud la `https://DOMENIU/api/inngest`, cu `INNGEST_EVENT_KEY` și `INNGEST_SIGNING_KEY` în mediul containerului. O valoare `app_url` salvată în Setări are prioritate față de `APP_URL`. Imaginea nu adaugă autentificare și nu repară vulnerabilitățile dependențelor raportate de `npm audit`.
+
+Workflow-ul [`.github/workflows/docker.yml`](.github/workflows/docker.yml):
+
+- La pull request: instalează dependențele din lockfile, verifică TypeScript și construiește imaginea; nu publică.
+- La push pe `main`: face aceleași verificări și publică în `ghcr.io/OWNER/REPOSITORY`, cu tag-urile `latest` și `sha-COMMIT_COMPLET`.
+- Poate fi pornit manual din GitHub Actions; publică doar dacă ramura selectată este `main`.
+
+Publicarea folosește automat `GITHUB_TOKEN`, cu permisiunea `packages: write`; nu necesită un token personal sau chei Supabase în repository. Workflow-ul începe să ruleze după ce fișierele sunt împinse în GitHub și Actions este permis. Dacă repository-ul folosește altă ramură principală, actualizează cele trei referințe la `main` din workflow. Pentru imagini private, serverul care descarcă imaginea trebuie autentificat la GHCR.
+
+Pipeline-ul produce imaginea, dar nu o instalează automat pe un server. Pentru rollback, poți reporni o imagine identificată prin tag-ul unui commit anterior; asta nu inversează modificările bazei de date. Migrațiile SQL se aplică separat.
 
 ## 7. Reguli de siguranță încorporate
 

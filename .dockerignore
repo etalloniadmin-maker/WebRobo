@@ -1,0 +1,13 @@
+node_modules
+.next
+.git
+.github
+.env
+.env.*
+!.env.example
+.codex
+.agents
+.aws
+*.tsbuildinfo
+*.log
+_to_delete
