@@ -48,7 +48,7 @@ src/
 │     ├─ webhooks/resend         → marchează "deschis"
 │     └─ unsubscribe             → dezabonare + ștergerea prototipului
 ├─ lib/
-│  ├─ supabase.ts                → client (service role, doar server) + tipuri Lead/Campaign + helpers
+│  ├─ supabase.ts                → client (secret key, doar server) + tipuri Lead/Campaign + helpers
 │  ├─ stages.ts                  → definiția etapelor (status → etapă) și a view-urilor (marcaje)
 │  ├─ settings.ts                → setări: DB (pagina Setări) > .env.local; cache 10s
 │  ├─ sources.ts                 → surse de firme + dedublare (place_id, domeniu) + inserare
@@ -67,7 +67,8 @@ src/
 │        └─ send.ts              → lead aprobat → Resend
 └─ components/                   → StageTabs, StatusBadge, ModelPicker
 
-supabase/migrations/             → 001…006, în ordine (rulează-le în SQL Editor)
+supabase/setup.sql               → setup complet pentru SQL Editor (bază nouă sau setup parțial)
+supabase/migrations/             → migrațiile originale 001…006
 ```
 
 ---
@@ -150,13 +151,62 @@ Doar din butoanele „Trimite” / „Aprobă și trimite”. Verifică `status 
 
 ## 6. Setup
 
+Folosește **Node.js 22 sau mai nou**: dependențele instalate de Supabase cer minimum Node 22. Verifică versiunea cu `node --version`.
+
+### Instalare și configurare (o singură dată)
+
 ```bash
 npm install
-cp .env.example .env.local      # minim: NEXT_PUBLIC_SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY
-# Supabase → SQL Editor → rulează supabase/migrations/001…006 în ordine
-npm run dev                      # http://localhost:3000
-npm run inngest                  # http://localhost:8288 (alt terminal)
+# Numai dacă .env.local nu există deja:
+cp -n .env.example .env.local
 ```
+În Supabase, copiază Project URL din **Connect** și cheia `sb_secret_...` din **Settings → API Keys → Publishable and secret API keys**. Pune cheia în `SUPABASE_SECRET_KEY` în `.env.local` (înlocuiește vechea variabilă `SUPABASE_SERVICE_ROLE_KEY`, dacă există). Aplicația accesează Supabase doar pe server, deci nu are nevoie de cheia publishable. Nu publica cheia secretă și nu folosi prefixul `NEXT_PUBLIC_` pentru ea.
+
+```dotenv
+NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+SUPABASE_SECRET_KEY=sb_secret_YOUR_KEY
+APP_URL=http://localhost:3000
+```
+
+URL-ul trebuie să includă `https://`, nu doar `//`. În **Supabase → SQL Editor → New query**, rulează întregul fișier [`supabase/setup.sql`](supabase/setup.sql). Acesta include toate cele șase migrații și poate fi rerulat peste setup-ul parțial din ele, fără ștergerea tabelelor sau duplicarea șablonului implicit. Nu mai rula separat migrațiile 001–006 după acest setup. Scriptul nu înregistrează istoricul migrațiilor pentru Supabase CLI.
+
+### Pornire locală (două terminale)
+
+Deschide ambele terminale în directorul proiectului.
+
+**Terminal 1 — aplicația Web Robo:**
+
+```bash
+npm run dev
+```
+
+Pornește Next.js: dashboard-ul, setările, preview-urile și rutele API sunt disponibile la **http://localhost:3000**. Serverul rămâne pornit și reîncarcă modificările din cod.
+
+**Terminal 2 — orchestrarea joburilor:**
+
+```bash
+npm run inngest
+```
+
+Pornește serverul local Inngest; **http://localhost:8288** este interfața pentru evenimente, execuții, pași și erori. Inngest apelează funcțiile din aplicație prin **http://localhost:3000/api/inngest** pentru descoperire, audit, generare și trimiterea emailurilor aprobate. Scriptul folosește `npx inngest-cli@latest dev` și poate cere descărcarea CLI-ului la prima rulare.
+
+Ține ambele terminale deschise pentru fluxul complet. Fără Inngest local, dashboard-ul poate fi accesibil, dar joburile nu sunt procesate local. Oprește fiecare proces cu **Ctrl+C**. Pentru dezvoltare locală, lasă `INNGEST_EVENT_KEY` și `INNGEST_SIGNING_KEY` necompletate. Dacă Next.js folosește alt port, ajustează `APP_URL` și conexiunea aplicației în Inngest.
+
+Joburile locale folosesc serviciile reale configurate: Supabase, furnizorul AI și sursele de firme; aprobarea unui email poate trimite un mesaj real prin Resend.
+
+### Verificări
+
+```bash
+npm run typecheck
+npm run build
+```
+
+Build-ul necesită variabilele Supabase completate. `npm run build` compilează aplicația; nu pornește cele două procese de dezvoltare.
+
+### Supabase MCP în Codex (opțional)
+
+Conexiunea MCP îi permite lui Codex să lucreze cu proiectul Supabase; este separată de conexiunea aplicației prin `.env.local`. Autentificarea MCP se face în browser, nu prin copierea cheii `sb_secret_...`. Dacă serverul `supabase` este deja configurat, nu îl adăuga din nou. Poți verifica folosind `codex mcp list` și relua autentificarea cu `codex mcp login supabase`.
+
 Pe Mac ai și `1 - Instalare.command` / `2 - Porneste.command` (dublu-click). Cheile pentru OpenRouter, Google Places, Resend le pui din **Setări** (se salvează în DB) sau în `.env.local`.
 
 **Producție:** Vercel (+ `APP_URL` pe domeniul public) → Inngest Cloud sincronizat la `https://<app>/api/inngest` (chei `INNGEST_EVENT_KEY`/`INNGEST_SIGNING_KEY`) → Resend cu domeniu verificat, ideal separat de cel principal → webhook `email.opened` la `/api/webhooks/resend`. Pune autentificare pe dashboard (Vercel Password Protection sau Supabase Auth) înainte să-l expui.

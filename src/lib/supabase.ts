@@ -1,9 +1,15 @@
 import { createClient } from "@supabase/supabase-js";
 
-// Folosit DOAR pe server (service role). Nu importa în componente client.
+// Folosit DOAR pe server (sb_secret_...). Nu importa în componente client.
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const supabaseSecretKey = process.env.SUPABASE_SECRET_KEY;
+if (!supabaseUrl || !supabaseSecretKey) {
+  throw new Error("Configurează NEXT_PUBLIC_SUPABASE_URL și SUPABASE_SECRET_KEY în .env.local (Supabase → Settings → API Keys).");
+}
+
 export const db = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
+  supabaseUrl,
+  supabaseSecretKey,
   { auth: { persistSession: false } }
 );
 
